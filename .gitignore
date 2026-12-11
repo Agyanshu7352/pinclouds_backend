@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build output
+.next/
+out/
+build/
+dist/
+**/dist/
+
+# Environment files — NEVER commit these
+.env
+.env.local
+.env.development
+.env.production
+.env*.local
+**/.env
+**/.env.local
+**/.env.development
+**/.env.production
+**/.env*.local
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+*.log
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/settings.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Testing
+coverage/
+.nyc_output/
+
+# Vercel
+.vercel
+
+# Prisma generated client (keep schema and migrations)
+frontend/node_modules/
+backend/server/node_modules/
