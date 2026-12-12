@@ -14,6 +14,7 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1147.0",
     "@prisma/client": "^6.2.0",
     "argon2": "^0.41.1",
     "cookie-parser": "^1.4.7",
@@ -25,7 +26,11 @@
     "ioredis-mock": "^8.13.1",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.10",
+    "pdf-parse": "^1.1.1",
+    "pg": "^8.23.1",
+    "word-extractor": "^1.0.4",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -36,6 +41,9 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^22.10.0",
     "@types/nodemailer": "^8.0.2",
+    "@types/pdf-parse": "^1.1.4",
+    "@types/pg": "^8.23.1",
+    "@types/yauzl": "^2.10.3",
     "prisma": "^6.2.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3"

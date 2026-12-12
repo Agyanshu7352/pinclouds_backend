@@ -52,7 +52,7 @@ export function planSpreadsheetBatches<T extends SpreadsheetRow>(rows: T[]): T[]
     if (size > 3 * 1024 * 1024 || group.length > 5000) {
       throw new Error('One group of matching candidates exceeds the import limit. Consolidate its duplicate rows.');
     }
-    if (batch.length && (batch.length + group.length > 100 || bytes + size > 3 * 1024 * 1024)) {
+    if (batch.length && (batch.length + group.length > 25 || bytes + size > 3 * 1024 * 1024)) {
       batches.push(batch);
       batch = [];
       bytes = 0;

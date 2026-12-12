@@ -63,7 +63,10 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
-if (env.NODE_ENV === 'production' && (!env.APP_URL.startsWith('https://') || env.EMAIL_PROVIDER !== 'smtp' || !env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
-  throw new Error('Production requires HTTPS APP_URL and a delivery email provider');
+if (env.NODE_ENV === 'production' && !env.APP_URL.startsWith('https://')) {
+  throw new Error('Production requires a HTTPS APP_URL');
+}
+if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
+  throw new Error('EMAIL_PROVIDER=smtp requires SMTP_HOST, SMTP_USER, and SMTP_PASS');
 }
 

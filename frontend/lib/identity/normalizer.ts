@@ -61,15 +61,48 @@ export function normalizeEmail(rawEmail?: string | null): string | null {
 
 /**
  * Normalizes phone numbers to canonical E.164 format (+[country][number]).
- * Defaults 10-digit numbers to India (+91) to stay consistent with backend normalizer.
+ * Handles:
+ *  - Excel numeric cells with trailing ".0"  (9876543210.0 → 9876543210)
+ *  - Scientific-notation cells (9.8765432e9 → 9876543200)
+ *  - Multi-phone cells — extracts the first valid number
+ *    (e.g. "9876543210, 9123456789" or "9876543210 / ...")
+ * Defaults 10-digit numbers to India (+91).
  */
 export function normalizePhone(
   rawPhone?: string | null,
   defaultCountryCode: string = '91'
 ): string | null {
-  if (!rawPhone) return null;
-  const str = String(rawPhone).trim();
+  if (rawPhone === null || rawPhone === undefined) return null;
+
+  // Handle numeric values from spreadsheet parsers (e.g. 9876543210 or 9.876543e9)
+  if (typeof rawPhone === 'number') {
+    const n = rawPhone as number;
+    if (!Number.isFinite(n) || n <= 0) return null;
+    rawPhone = Math.round(n).toString();
+  }
+
+  let str = String(rawPhone).trim();
   if (!str || PLACEHOLDER_VALUES.has(str.toLowerCase())) return null;
+
+  // Strip Excel decimal suffix (.0, .00)
+  str = str.replace(/^(\d+)\.0+$/, '$1');
+
+  // Handle scientific notation string "9.876543e9"
+  if (/^[\d.]+e[\+\-]?\d+$/i.test(str)) {
+    const parsed = parseFloat(str);
+    if (Number.isFinite(parsed) && parsed > 0) str = Math.round(parsed).toString();
+  }
+
+  // When cell contains multiple phones (comma, slash, semicolon, pipe separated),
+  // try each segment and return the first that normalizes successfully.
+  const segments = str.split(/[\s,;\/|]+/);
+  if (segments.length > 1) {
+    for (const seg of segments) {
+      const result = normalizePhone(seg.trim(), defaultCountryCode);
+      if (result) return result;
+    }
+    return null;
+  }
 
   let cleaned = str.replace(/[\s\-\(\)\.]/g, '');
   if (cleaned.startsWith('+')) {

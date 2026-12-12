@@ -16,6 +16,7 @@ import searchRoutes from './modules/search/search.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
 import billingRoutes from './modules/billing/billing.routes';
 import securityRoutes from './modules/security/security.routes';
+import cvRoutes from './modules/cv/cv.routes';
 
 import { rateLimit } from './middleware/rateLimiter';
 import { AppError } from './middleware/errorHandler';
@@ -97,6 +98,9 @@ app.use('/api/billing', billingRoutes);
 
 // Security, Privacy, Compliance & Abuse Prevention (PROMPT 11)
 app.use('/api/security', securityRoutes);
+
+// CV ingestion, search, dossier, outreach, file download, public CV upload
+app.use('/api', cvRoutes);
 
 // ---------------------------------------------------------------------------
 // Global error handler (must be registered LAST)
