@@ -956,7 +956,8 @@ export async function getCVByIdForOrg(id: string, orgId: string | null): Promise
 }
 
 export async function createCV(
-  record: Omit<CVRecord, 'id' | 'created_at' | 'updated_at'>
+  record: Omit<CVRecord, 'id' | 'created_at' | 'updated_at'>,
+  opts?: { skipHydrate?: boolean }
 ): Promise<CVRecord> {
   const candidateId = crypto.randomUUID();
   const fullName = (record.full_name || record.original_file_name || 'Candidate').trim();
@@ -1126,6 +1127,10 @@ export async function createCV(
   });
 
   await afterIngestionCommit(invalidateSearchCache);
+  if (opts?.skipHydrate) {
+    // For bulk import where the full record isn't needed, skip the 6-query hydration round-trip.
+    return { id: candidateId } as CVRecord;
+  }
   const created = await getCVById(candidateId);
   if (!created) throw new Error('Failed to load newly created candidate from Supabase PostgreSQL');
   return created;
@@ -1391,6 +1396,12 @@ export async function findDuplicateCandidate(criteria: {
   fullName?: string | null;
   city?: string | null;
   company?: string | null;
+  /**
+   * 'phone_only' — used by Excel imports where Phone Number is the strict primary key.
+   * Only PHONE_E164 fingerprints are checked; email/linkedin are skipped so two candidates
+   * with different phones but the same email remain distinct rows.
+   */
+  strictMode?: 'phone_only';
 }): Promise<DuplicateMatchResult | null> {
   // 1. Exact binary file checksum match
   if (criteria.checksumSha256?.trim()) {
@@ -1411,18 +1422,20 @@ export async function findDuplicateCandidate(criteria: {
     }
   }
 
-  // 2. Strict identity fingerprints (EMAIL -> PHONE_E164 -> LINKEDIN_SLUG)
-  const normEmail = normalizeEmail(criteria.email);
+  // 2. Strict identity fingerprints
+  // phone_only mode: Excel imports treat Phone as the sole PK — skip email/linkedin
+  // so two candidates with different phones but the same email stay as separate rows.
+  const normEmail = criteria.strictMode === 'phone_only' ? null : normalizeEmail(criteria.email);
   const normPhone = normalizePhone(criteria.phone);
-  const linkedinSlug = normalizeLinkedInSlug(criteria.linkedinUrl);
+  const linkedinSlug = criteria.strictMode === 'phone_only' ? null : normalizeLinkedInSlug(criteria.linkedinUrl);
 
   const checks: Array<{
     fpType: 'EMAIL' | 'PHONE_E164' | 'LINKEDIN_SLUG';
     matchedBy: 'email' | 'phone' | 'linkedin';
     value: string | null;
   }> = [
-    { fpType: 'EMAIL', matchedBy: 'email', value: normEmail },
     { fpType: 'PHONE_E164', matchedBy: 'phone', value: normPhone },
+    { fpType: 'EMAIL', matchedBy: 'email', value: normEmail },
     { fpType: 'LINKEDIN_SLUG', matchedBy: 'linkedin', value: linkedinSlug },
   ];
 
@@ -1580,8 +1593,9 @@ export async function findDuplicateCandidate(criteria: {
     }
   }
 
-  // 3. Soft identity match whenever strict lookups missed and the DB candidate
-  // has no explicitly conflicting strict identity of the same type
+  // 3. Soft identity match — skipped in phone_only mode (Excel imports rely on exact phone)
+  if (criteria.strictMode === 'phone_only') return null;
+
   const soft = buildSoftIdentityKey({
     fullName: criteria.fullName,
     city: criteria.city,
@@ -2118,20 +2132,25 @@ export async function recordImportJobSummary(params: {
       );
 
       if (params.summary) await client.query('UPDATE public.import_jobs SET validation_summary = $2::jsonb WHERE id = $1', [jobId, JSON.stringify(params.summary)]);
-      for (const r of params.rows) {
-        await client.query(
-          `INSERT INTO public.import_records (
-             id, import_job_id, row_number, raw_payload, status, candidate_id, error_message, created_at
-           ) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, NOW())`,
-          [
+      if (params.rows.length > 0) {
+        // Batch all audit rows in one INSERT instead of N sequential round-trips
+        const vals: unknown[] = [];
+        const placeholders = params.rows.map((r, i) => {
+          const base = i * 7;
+          vals.push(
             crypto.randomUUID(),
             jobId,
             r.rowNumber,
             JSON.stringify(r.rawPayload || {}),
             r.status.slice(0, 40),
             r.candidateId || null,
-            r.errorMessage || null,
-          ]
+            r.errorMessage || null
+          );
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}::jsonb, $${base + 5}, $${base + 6}, $${base + 7}, NOW())`;
+        });
+        await client.query(
+          `INSERT INTO public.import_records (id, import_job_id, row_number, raw_payload, status, candidate_id, error_message, created_at) VALUES ${placeholders.join(', ')}`,
+          vals
         );
       }
     });

@@ -7,7 +7,7 @@
  *   extractSkillsFromText()      – 70-skill table with aliases
  *   extractContactInfo()         – email / phone / LinkedIn regex
  *   buildHeuristicMetadata()     – synchronous heuristic pass (no network)
- *   extractFromGroq()            – async Groq JSON extraction, Zod validated
+ *   extractFromAi()              – async Gemini JSON extraction, Zod validated
  *   extractCvMetadata()          – async main entry: heuristic + optional Groq merge
  */
 
@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { CVMetadata } from '../types/cv';
 import { normalizeCity, normalizeDesignation, normalizeSkills } from '../normalization';
 import { normalizeEmail, normalizePhone, normalizeLinkedInSlug } from '../identity/normalizer';
+import { generateGeminiCompletion } from '../ai/geminiClient';
 import { generateGroqCompletion } from '../ai/groqClient';
 
 // ============================================================================
@@ -510,29 +511,56 @@ Return ONLY valid JSON (no markdown, no explanation) with these fields (use null
 }
 Rules: experience_years = total professional years from date ranges (not self-stated); skills = canonical names; city = city only, not full address.`;
 
-export async function extractFromGroq(text: string): Promise<{ data: GroqCvOutput | null }> {
-  try {
-    const result = await generateGroqCompletion({
-      model: 'openai/gpt-oss-20b',
-      messages: [
-        { role: 'system', content: GROQ_SYSTEM_PROMPT },
-        { role: 'user', content: text.slice(0, 8000) },
-      ],
-      temperature: 0.1,
-      maxTokens: 1200,
-      jsonMode: true,
-    });
-    if (!result.json) return { data: null };
-    const parsed = GroqCvOutputSchema.safeParse(result.json);
-    if (!parsed.success) {
-      console.warn('[cvExtractor] Zod validation failed:', parsed.error.issues.slice(0, 2));
-      return { data: null };
+export async function extractFromAi(text: string): Promise<{ data: GroqCvOutput | null; failed?: boolean }> {
+  const aiMessages = [
+    { role: 'system' as const, content: GROQ_SYSTEM_PROMPT },
+    { role: 'user' as const, content: text.slice(0, 8000) },
+  ];
+
+  // 1. Try Gemini first
+  if (process.env.GEMINI_API_KEY) {
+    try {
+      const result = await generateGeminiCompletion({
+        messages: aiMessages,
+        temperature: 0.1,
+        maxTokens: 1200,
+        jsonMode: true,
+      });
+      if (result.json) {
+        const parsed = GroqCvOutputSchema.safeParse(result.json);
+        if (parsed.success) return { data: parsed.data };
+        console.warn('[cvExtractor] Gemini validation failed:', parsed.error.issues.slice(0, 2));
+      }
+    } catch (err: any) {
+      console.warn('[cvExtractor] Gemini extraction error (trying Groq fallback):', err.message);
     }
-    return { data: parsed.data };
-  } catch (err: any) {
-    console.warn('[cvExtractor] Groq extraction error:', err.message);
-    return { data: null };
   }
+
+  // 2. Fall back to Groq
+  if (process.env.GROQ_API_KEY) {
+    try {
+      const result = await generateGroqCompletion({
+        model: 'openai/gpt-oss-20b',
+        messages: aiMessages,
+        temperature: 0.1,
+        maxTokens: 1200,
+        jsonMode: true,
+      });
+      if (!result.json) return { data: null, failed: true };
+      const parsed = GroqCvOutputSchema.safeParse(result.json);
+      if (!parsed.success) {
+        console.warn('[cvExtractor] Groq validation failed:', parsed.error.issues.slice(0, 2));
+        return { data: null, failed: true };
+      }
+      return { data: parsed.data };
+    } catch (err: any) {
+      console.warn('[cvExtractor] Groq extraction error:', err.message);
+      return { data: null, failed: true };
+    }
+  }
+
+  console.warn('[cvExtractor] No AI provider available — GEMINI_API_KEY and GROQ_API_KEY both unset');
+  return { data: null, failed: true };
 }
 
 // ============================================================================
@@ -588,7 +616,7 @@ function isLowConfidence(confidence: Record<string, number>): boolean {
 export async function extractCvMetadata(
   text: string,
   fileName: string,
-  options: { useGroq?: boolean } = {}
+  options: { useAi?: boolean } = {}
 ): Promise<ExtractedCvResult> {
   const sections = segmentCvSections(text);
   const expSection = sections.experience || sections.other || text;
@@ -596,19 +624,29 @@ export async function extractCvMetadata(
 
   let metadata = buildHeuristicMetadata(text, fileName);
 
-  const useGroq = options.useGroq !== false && !!process.env.GROQ_API_KEY;
-  let groqUsed = false;
+  // Only call Gemini when heuristics are insufficient — skip if 3+ critical fields
+  // already have high confidence (saves API quota on well-formatted CVs)
+  const criticalFields = ['full_name', 'email', 'phone', 'designation_normalized'];
+  const highConfCount = criticalFields.filter(f => (metadata.confidence?.[f] ?? 0) >= 0.75).length;
+  const needsAi = highConfCount < 3;
 
-  if (useGroq) {
-    const { data } = await extractFromGroq(text);
+  const useAi = options.useAi !== false && (!!process.env.GEMINI_API_KEY || !!process.env.GROQ_API_KEY) && needsAi;
+  let aiUsed = false;
+  let aiFailed = false;
+
+  if (useAi) {
+    const { data, failed } = await extractFromAi(text);
     if (data) {
       metadata = mergeWithGroq(metadata, data);
-      groqUsed = true;
+      aiUsed = true;
     }
+    if (failed) aiFailed = true;
   }
 
-  metadata.confidence = recomputeConfidence(metadata, groqUsed);
-  const needsReview = isLowConfidence(metadata.confidence);
+  metadata.confidence = recomputeConfidence(metadata, aiUsed);
 
-  return { metadata, needsReview, groqUsed, experienceResult };
+  // If AI was needed but failed, force needs-review so the record is flagged
+  const needsReview = isLowConfidence(metadata.confidence) || (needsAi && aiFailed);
+
+  return { metadata, needsReview, groqUsed: aiUsed, experienceResult };
 }

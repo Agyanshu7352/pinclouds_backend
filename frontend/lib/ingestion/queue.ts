@@ -30,8 +30,20 @@ export async function ingestUploadedFile(
       uploadedBy: context?.uploadedBy, organizationId: context?.organizationId,
     });
   } catch (error) {
-    return { fileName: typeof entry === 'string' ? 'Invalid file' : entry.name, status: 'failed',
-      error: error instanceof InputError ? error.message : 'Could not process or save this CV' };
+    const name = typeof entry === 'string' ? 'Invalid file' : entry.name;
+    if (!(error instanceof InputError)) {
+      console.error('[ingestUploadedFile] failed for', name, ':', error);
+    }
+    const isSchemaErr = error && typeof error === 'object' && (error as any).code === '42703';
+    return {
+      fileName: name,
+      status: 'failed',
+      error: error instanceof InputError
+        ? error.message
+        : isSchemaErr
+          ? `DB schema error — missing column: ${(error as any).message}. Run pending migrations.`
+          : 'Could not process or save this CV',
+    };
   }
 }
 

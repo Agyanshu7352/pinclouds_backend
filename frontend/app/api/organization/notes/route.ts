@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     const companyId = actor.companyId || '';
     const userId = actor.userId || '';
     const authorName = actor.displayName || 'Organization Admin';
-    const authorEmail = actor.email || 'admin@pinclouds.com';
+    const authorEmail = actor.email || process.env.SUPPORT_EMAIL || 'admin@example.com';
     const authorRole = actor.membershipRole || 'ORG_ADMIN';
 
     const body = await readJson(req);

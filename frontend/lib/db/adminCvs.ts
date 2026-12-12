@@ -13,14 +13,21 @@ const statusSql = `CASE
   ELSE 'completed' END`;
 
 export async function adminCvCounts() {
-  const { rows } = await dbQuery<{ total: number; completed: number; queued: number; needs_review: number; failed: number }>(`
-    SELECT count(*)::int AS total,
-      count(*) FILTER (WHERE status = 'completed')::int AS completed,
-      count(*) FILTER (WHERE status IN ('queued','processing'))::int AS queued,
-      count(*) FILTER (WHERE status = 'needs_review')::int AS needs_review,
-      count(*) FILTER (WHERE status = 'failed')::int AS failed
+  const { rows } = await dbQuery<{
+    total: number; with_cv: number; without_cv: number;
+    completed: number; queued: number; needs_review: number; failed: number;
+  }>(`
+    SELECT count(*)::int                                                          AS total,
+      count(*) FILTER (WHERE has_cv)::int                                        AS with_cv,
+      count(*) FILTER (WHERE NOT has_cv)::int                                    AS without_cv,
+      count(*) FILTER (WHERE status = 'completed')::int                          AS completed,
+      count(*) FILTER (WHERE status IN ('queued','processing'))::int              AS queued,
+      count(*) FILTER (WHERE status = 'needs_review')::int                       AS needs_review,
+      count(*) FILTER (WHERE status = 'failed')::int                             AS failed
     FROM (
-      SELECT ${statusSql} AS status FROM public.candidates c
+      SELECT ${statusSql} AS status,
+             (doc.candidate_id IS NOT NULL)                                       AS has_cv
+      FROM public.candidates c
       LEFT JOIN (
         SELECT DISTINCT ON (candidate_id) candidate_id, processing_status::text AS processing_status
         FROM public.candidate_documents WHERE is_active

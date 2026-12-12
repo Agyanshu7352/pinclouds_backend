@@ -66,6 +66,7 @@ export function CandidateSearchWorkspace({ mode }: CandidateSearchWorkspaceProps
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<{ created_at: string; id: string } | null>(null);
   const [hasMore, setHasMore] = useState(false);
 
@@ -117,6 +118,7 @@ export function CandidateSearchWorkspace({ mode }: CandidateSearchWorkspaceProps
 
   const executeSearch = useCallback(
     (resetList: boolean = true) => {
+      setSearchError(null);
       if (resetList) {
         setLoading(true);
       } else {
@@ -144,7 +146,24 @@ export function CandidateSearchWorkspace({ mode }: CandidateSearchWorkspaceProps
       params.set('limit', '20');
 
       fetch(`/api/recruiter/cvs/search?${params.toString()}`, { signal })
-        .then((res) => res.json())
+        .then(async (res) => {
+          const text = await res.text();
+          let data: any = null;
+          if (text) {
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = null;
+            }
+          }
+          if (!res.ok) {
+            throw new Error(data?.error || `Search request failed (${res.status})`);
+          }
+          if (!data || typeof data !== 'object') {
+            throw new Error('Search returned an invalid response');
+          }
+          return data;
+        })
         .then((data) => {
           if (data.cvs) {
             if (resetList) {
@@ -152,14 +171,16 @@ export function CandidateSearchWorkspace({ mode }: CandidateSearchWorkspaceProps
             } else {
               setCvs((prev) => [...prev, ...data.cvs]);
             }
-            setTotal(data.total || data.cvs.length);
+            setTotal(data.total ?? data.cvs.length);
             setNextCursor(data.next_cursor || null);
             setHasMore(Boolean(data.has_more));
           }
         })
         .catch((err) => {
-          if (err.name !== 'AbortError') {
-            console.error('Search request failed:', err);
+          if (err?.name !== 'AbortError') {
+            const msg = err instanceof Error ? err.message : 'Unable to load candidates right now.';
+            console.error('Search request failed:', msg);
+            setSearchError(msg);
           }
         })
         .finally(() => {
@@ -817,7 +838,20 @@ export function CandidateSearchWorkspace({ mode }: CandidateSearchWorkspaceProps
               </div>
 
               {/* Candidates Feed */}
-              {loading ? (
+              {searchError && !loading ? (
+                <div className="py-12 text-center bg-white rounded-2xl border border-red-200 p-8 space-y-3">
+                  <h3 className="text-base font-bold text-red-700">Failed to load candidates</h3>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">{searchError}</p>
+                  <button
+                    type="button"
+                    onClick={() => executeSearch(true)}
+                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry Search</span>
+                  </button>
+                </div>
+              ) : loading ? (
                 <CandidateSkeletonGrid count={6} />
               ) : cvs.length === 0 ? (
                 <div className="py-20 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-3">

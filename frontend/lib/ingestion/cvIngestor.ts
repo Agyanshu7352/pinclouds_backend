@@ -38,7 +38,7 @@ export async function ingestSingleCvFile(
   // 1. Check exact binary SHA-256 match BEFORE uploading to Cloudflare R2
   const fileHashSha256 = computeSha256(buffer);
   const { extractedText, processingStatus, mimeType } = await readCvDocument(buffer, fileName);
-  const { metadata, needsReview } = await extractCvMetadata(extractedText, fileName, { useGroq: true });
+  const { metadata, needsReview } = await extractCvMetadata(extractedText, fileName, { useAi: true });
 
   const keys = computeBatchIdentityKeys({
     fullName: metadata.full_name, email: metadata.email, phone: metadata.phone,
