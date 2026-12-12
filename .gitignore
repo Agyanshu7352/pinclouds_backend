@@ -1,4 +1,4 @@
-# Dependencies
+﻿# Dependencies
 node_modules/
 
 # Build output & TypeScript incremental cache
@@ -12,10 +12,7 @@ dist/
 
 # Local file vault & scratch outputs
 vault-storage/
-scratch/*result*.txt
-scratch/test_output.txt
-scratch_*.js
-scratch_*.ts
+scratch/
 
 # Logs, caches & test coverage
 *.log
